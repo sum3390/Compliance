@@ -1,0 +1,81 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: compliance-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-compliance_db}
+      POSTGRES_USER: ${POSTGRES_USER:-compliance_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-compliance_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-compliance_user} -d ${POSTGRES_DB:-compliance_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: compliance-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: compliance-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-compliance_user}:${POSTGRES_PASSWORD:-compliance_pass}@db:5432/${POSTGRES_DB:-compliance_db}
+      UPLOAD_DIR: /app/uploads
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      SCHEDULER_ENABLED: "true"
+      SCHEDULER_INTERVAL_MINUTES: 60
+      DEFAULT_NOTIFICATION_RECIPIENTS: ${DEFAULT_NOTIFICATION_RECIPIENTS:-depot.manager@itms-portal.local,project.manager@itms-portal.local}
+      SITEOPS_BASE_URL: ${SITEOPS_BASE_URL:-https://dev-siteops-platform.transvolt.org/api/v1}
+      SITEOPS_SERVICE_KEY: ${SITEOPS_SERVICE_KEY:-}
+      SITEOPS_JWT_SECRET: ${SITEOPS_JWT_SECRET:-}
+      SITEOPS_SITE_FILTER: ${SITEOPS_SITE_FILTER:-TMBPL}
+      SITEOPS_AUTO_SYNC_ON_STARTUP: ${SITEOPS_AUTO_SYNC_ON_STARTUP:-true}
+      SITEOPS_AUTO_SYNC_INTERVAL_MINUTES: ${SITEOPS_AUTO_SYNC_INTERVAL_MINUTES:-30}
+      MS_TENANT_ID: ${MS_TENANT_ID:-}
+      MS_CLIENT_ID: ${MS_CLIENT_ID:-}
+      MS_CLIENT_SECRET: ${MS_CLIENT_SECRET:-}
+      ENM_PRO_API_URL: ${ENM_PRO_API_URL:-http://host.docker.internal:8123/api/v1}
+      ENM_PRO_USER_ID: ${ENM_PRO_USER_ID:-}
+      ENM_PRO_PASSWORD: ${ENM_PRO_PASSWORD:-}
+      ENM_PRO_TOKEN: ${ENM_PRO_TOKEN:-}
+      ENM_PRO_SITE_FILTER: ${ENM_PRO_SITE_FILTER:-TMBPL}
+      ENM_PRO_AUTO_SYNC_ON_STARTUP: ${ENM_PRO_AUTO_SYNC_ON_STARTUP:-true}
+      ENM_PRO_AUTO_SYNC_INTERVAL_MINUTES: ${ENM_PRO_AUTO_SYNC_INTERVAL_MINUTES:-30}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads_data:/app/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: compliance-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
+  uploads_data:
